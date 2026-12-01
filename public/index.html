@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>发现 · 实时视频任务</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<div class="top"><div class="inner">
+  <div class="brand">发现 <small>实时视频任务</small></div>
+  <div class="spacer"></div>
+  <span class="chip">Demo 0.1</span>
+</div></div>
+
+<div class="wrap">
+  <div class="card">
+    <h1>找人视频，看一眼就够</h1>
+    <p class="lead">发一个任务，接单的人到现场和你实时视频连线；过程自动录制，保留 72 小时，可收藏。</p>
+    <label>你的昵称（演示用，两边填不同名字）</label>
+    <input id="nick" placeholder="例如：老王">
+    <div class="btn-row">
+      <button onclick="enter('buyer')">我是买家 → 去发单</button>
+      <button class="ghost" onclick="enter('taker')">我是接单人 → 去接单</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>怎么演示给客户看</h2>
+    <p class="note">
+      1. 两台设备连同一个 Wi-Fi，都打开本页面（手机用 <code>http://电脑局域网IP:3000</code>）。<br>
+      2. 一台选「买家」，发一个任务；另一台选「接单人」，在大厅接单。<br>
+      3. 两边分别点「进入连线」，摄像头打开后即可实时通话；接单人点「开始录制」并在挂断前点「停止并上传」。<br>
+      4. 买家端会自动出现回放，画面带水印、显示剩余保留时间，可点「收藏」延长到 180 天。
+    </p>
+    <div class="hr"></div>
+    <p class="note">
+      <b>这是演示环境</b>：没有实名、没有支付、没有内容审核，任务与人名都是本地模拟。
+      正式版按 <code>docs/03-合规红线.md</code> 接入实名、分账、内容安全后再上线。
+    </p>
+  </div>
+
+  <div class="card">
+    <h2>为什么先做这个 Demo</h2>
+    <p class="note">
+      企业主体与小程序备案要时间，但产品能不能讲清楚、别人愿不愿意用，不需要等资质。
+      这个 Demo 跑通的是<b>最贵的那条链</b>：发单 → 接单 → 实时连线 → 录制留存 → 回放收藏。
+      这条链一旦成立，剩下的都是规则和页面。
+    </p>
+  </div>
+</div>
+
+<script src="/common.js"></script>
+<script>
+  const saved = JSON.parse(localStorage.getItem('fx_user') || 'null');
+  if (saved) $('#nick').value = saved.name;
+  function enter(role) {
+    const name = ($('#nick').value || '').trim() || (role === 'buyer' ? '买家演示账号' : '接单人演示账号');
+    setWho(role, name);
+    location.href = role === 'buyer' ? '/buyer.html' : '/taker.html';
+  }
+</script>
+</body>
+</html>

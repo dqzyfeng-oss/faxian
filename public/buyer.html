@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>发现 · 买家端</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<div class="top"><div class="inner">
+  <div class="brand">发现 <small>买家端</small></div>
+  <div class="spacer"></div>
+  <span class="chip" id="who">…</span>
+  <a href="/" class="note" style="margin-left:8px">切换</a>
+</div></div>
+
+<div class="wrap">
+  <div class="card">
+    <h2>发一个任务</h2>
+    <label>要看的对象</label>
+    <input id="title" placeholder="例如：帮我去仓库看下这批货的包装">
+    <label>补充说明（可选）</label>
+    <textarea id="desc" placeholder="具体要看什么、要问什么、拍到哪些细节"></textarea>
+    <div class="row">
+      <div class="grow">
+        <label>地点</label>
+        <input id="city" placeholder="城市 / 区域">
+      </div>
+      <div class="grow">
+        <label>类型</label>
+        <select id="template">
+          <option>现场查看</option>
+          <option>商品细节</option>
+          <option>流程演示</option>
+        </select>
+      </div>
+    </div>
+    <div class="row">
+      <div class="grow">
+        <label>时长（分钟）</label>
+        <input id="minutes" type="number" value="15" min="5" step="5">
+      </div>
+      <div class="grow">
+        <label>报酬（元，演示不支付）</label>
+        <input id="price" type="number" value="38" min="1" step="1">
+      </div>
+    </div>
+    <div class="btn-row"><button id="btnCreate">发布任务</button></div>
+  </div>
+
+  <div class="card">
+    <h2>我的任务 <span class="note" id="refreshHint"></span></h2>
+    <div id="myTasks"><div class="empty">还没有任务</div></div>
+  </div>
+
+  <div class="card">
+    <h2>说明</h2>
+    <p class="note">接单人接单后，这里会出现「进入连线」。通话结束由接单人上传录制，你可以在「查看回放」里看，72 小时内可收藏。</p>
+  </div>
+</div>
+
+<!-- 连线 -->
+<div class="modal" id="callModal"><div class="sheet">
+  <h2>实时连线 <span class="badge" id="callTaskTitle"></span></h2>
+  <div id="callMount"></div>
+</div></div>
+
+<!-- 回放 -->
+<div class="modal" id="playModal"><div class="sheet">
+  <h2>回放 <span class="badge" id="playRetention"></span></h2>
+  <div class="vid" id="playBox">
+    <video id="playVideo" controls playsinline controlsList="nodownload noplaybackrate" disablepictureinpicture oncontextmenu="return false"></video>
+  </div>
+  <p class="note" style="margin-top:8px">该视频仅可在线观看，不支持下载；画面带追溯水印。到期后自动删除。</p>
+  <div class="btn-row">
+    <button id="btnFav">收藏（延长至 180 天）</button>
+    <button class="ghost" onclick="closeModals()">关闭</button>
+  </div>
+</div></div>
+
+<script src="/common.js"></script>
+<script src="/call.js"></script>
+<script>
+const me = whoami();
+$('#who').textContent = '买家 · ' + me.name;
+let currentCall = null, playTimer = null, favVideoId = null;
+
+async function loadTasks() {
+  const all = await api.get('/api/tasks');
+  const mine = all.filter(t => t.buyer === me.name);
+  const box = $('#myTasks');
+  if (!mine.length) { box.innerHTML = '<div class="empty">还没有任务，上面发一个试试</div>'; return; }
+  box.innerHTML = mine.map(t => `
+    <div class="task">
+      <div class="row"><h3 class="grow">${esc(t.title)}</h3><span class="price">${fmtMoney(t.price)}</span></div>
+      <div class="meta">
+        <span class="badge ${t.status}">${statusText[t.status]}</span>
+        <span>${esc(t.city)}</span><span>${t.minutes} 分钟</span><span>${esc(t.template)}</span>
+        ${t.taker ? `<span>接单人：${esc(t.taker)}</span>` : ''}
+      </div>
+      <div class="btn-row">
+        ${(t.status === 'claimed' || t.status === 'live') ? `<button onclick="openCall('${t.id}','${esc(t.title)}')">进入连线</button>` : ''}
+        ${(t.videoIds && t.videoIds.length) ? `<button class="ghost" onclick="openPlay('${t.id}')">查看回放</button>` : ''}
+        ${(t.status === 'delivered') ? `<button class="ghost" onclick="closeTask('${t.id}')">确认完成</button>` : ''}
+      </div>
+    </div>`).join('');
+}
+
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+$('#btnCreate').onclick = async () => {
+  const body = {
+    title: $('#title').value.trim(), desc: $('#desc').value.trim(), city: $('#city').value.trim(),
+    template: $('#template').value, minutes: Number($('#minutes').value), price: Number($('#price').value),
+    buyer: me.name
+  };
+  if (!body.title) return toast('先填要看什么');
+  const t = await api.post('/api/tasks', body);
+  if (t.error) return toast(t.error);
+  $('#title').value = ''; $('#desc').value = ''; $('#city').value = '';
+  toast('已发布，等待接单');
+  loadTasks();
+};
+
+async function openCall(taskId, title) {
+  $('#callTaskTitle').textContent = title;
+  $('#callModal').classList.add('open');
+  await api.post(`/api/tasks/${taskId}/live`);
+  currentCall = createCall({
+    taskId, role: 'buyer', mount: $('#callMount'),
+    onUploaded: () => { toast('对方已上传录制'); loadTasks(); }
+  });
+  currentCall.start();
+}
+
+async function openPlay(taskId) {
+  const list = await api.get('/api/videos?taskId=' + taskId);
+  const v = list.find(x => x.playable);
+  if (!v) return toast('视频已到期删除');
+  favVideoId = v.id;
+  $('#playVideo').src = '/api/videos/' + v.id + '/stream';
+  $('#playRetention').textContent = `剩余 ${v.remainingHours} 小时`;
+  $('#btnFav').disabled = v.favorited;
+  $('#btnFav').textContent = v.favorited ? '已收藏（保留至 180 天）' : '收藏（延长至 180 天）';
+  $('#playModal').classList.add('open');
+  clearInterval(playTimer);
+  playTimer = setInterval(async () => {
+    const now = await api.get('/api/videos?taskId=' + taskId);
+    const cur = now.find(x => x.id === v.id);
+    if (!cur || !cur.playable) { clearInterval(playTimer); $('#playRetention').textContent = '已到期删除'; $('#playVideo').pause(); }
+    else $('#playRetention').textContent = `剩余 ${cur.remainingHours} 小时`;
+  }, 30000);
+  attachWatermark($('#playVideo'), me.name);
+}
+
+$('#btnFav').onclick = async () => {
+  if (!favVideoId) return;
+  const v = await api.post(`/api/videos/${favVideoId}/favorite`);
+  if (v.error) return toast(v.error);
+  toast('已收藏，保留 180 天');
+  $('#btnFav').disabled = true;
+  $('#btnFav').textContent = '已收藏（保留至 180 天）';
+  $('#playRetention').textContent = `剩余 ${v.remainingHours} 小时`;
+};
+
+async function closeTask(id) {
+  await api.post(`/api/tasks/${id}/close`);
+  toast('已确认完成');
+  loadTasks();
+}
+
+function closeModals() {
+  $$('.modal').forEach(m => m.classList.remove('open'));
+  if (currentCall) { currentCall.hangup(false); currentCall = null; }
+  $('#playVideo').pause();
+  clearInterval(playTimer);
+}
+$$('.modal').forEach(m => m.addEventListener('click', e => { if (e.target === m) closeModals(); }));
+
+loadTasks();
+setInterval(loadTasks, 5000);
+</script>
+</body>
+</html>

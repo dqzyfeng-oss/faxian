@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>发现 · 接单端</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<div class="top"><div class="inner">
+  <div class="brand">发现 <small>接单端</small></div>
+  <div class="spacer"></div>
+  <span class="chip" id="who">…</span>
+  <a href="/" class="note" style="margin-left:8px">切换</a>
+</div></div>
+
+<div class="wrap">
+  <div class="card">
+    <h2>任务大厅</h2>
+    <p class="note" style="margin:-4px 0 10px">接了单就去现场，和发布方实时连线；录制会自动生成回放给对方。</p>
+    <div id="hall"><div class="empty">暂无任务</div></div>
+  </div>
+
+  <div class="card">
+    <h2>我接的单</h2>
+    <div id="mine"><div class="empty">还没有接单</div></div>
+  </div>
+
+  <div class="card">
+    <h2>演示要点</h2>
+    <p class="note">
+      1. 点「接单」后，任务会出现在「我接的单」。<br>
+      2. 点「进入连线」——如果对方还没进，会显示“等待对方进入”。<br>
+      3. 通话中点「开始录制」，结束前点「停止并上传」，几秒后买家端就能看到回放。<br>
+      4. 录制保留 72 小时；买家收藏后延长到 180 天。
+    </p>
+  </div>
+</div>
+
+<div class="modal" id="callModal"><div class="sheet">
+  <h2>实时连线 <span class="badge" id="callTaskTitle"></span></h2>
+  <div id="callMount"></div>
+</div></div>
+
+<script src="/common.js"></script>
+<script src="/call.js"></script>
+<script>
+const me = whoami();
+$('#who').textContent = '接单人 · ' + me.name;
+let currentCall = null;
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+async function load() {
+  const all = await api.get('/api/tasks');
+  const hall = all.filter(t => t.status === 'published');
+  const mine = all.filter(t => t.taker === me.name && t.status !== 'closed');
+
+  $('#hall').innerHTML = hall.length ? hall.map(t => `
+    <div class="task">
+      <div class="row"><h3 class="grow">${esc(t.title)}</h3><span class="price">${fmtMoney(t.price)}</span></div>
+      <div class="meta"><span class="badge published">待接单</span><span>${esc(t.city)}</span>
+        <span>${t.minutes} 分钟</span><span>${esc(t.template)}</span></div>
+      ${t.desc ? `<p class="note" style="margin:8px 0 0">${esc(t.desc)}</p>` : ''}
+      <div class="btn-row"><button onclick="claim('${t.id}')">接单</button></div>
+    </div>`).join('') : '<div class="empty">暂无任务，等买家发单</div>';
+
+  $('#mine').innerHTML = mine.length ? mine.map(t => `
+    <div class="task">
+      <div class="row"><h3 class="grow">${esc(t.title)}</h3><span class="price">${fmtMoney(t.price)}</span></div>
+      <div class="meta"><span class="badge ${t.status}">${statusText[t.status]}</span>
+        <span>买家：${esc(t.buyer)}</span><span>${esc(t.city)}</span></div>
+      <div class="btn-row">
+        ${(t.status === 'claimed' || t.status === 'live') ? `<button onclick="openCall('${t.id}','${esc(t.title)}')">进入连线</button>` : ''}
+        ${(t.status === 'delivered') ? `<button class="ghost" disabled>已交付</button>` : ''}
+      </div>
+    </div>`).join('') : '<div class="empty">还没有接单</div>';
+}
+
+async function claim(id) {
+  const t = await api.post(`/api/tasks/${id}/claim`, { taker: me.name });
+  if (t.error) return toast(t.error);
+  toast('已接单，准备连线');
+  load();
+}
+
+async function openCall(taskId, title) {
+  $('#callTaskTitle').textContent = title;
+  $('#callModal').classList.add('open');
+  await api.post(`/api/tasks/${taskId}/live`);
+  currentCall = createCall({
+    taskId, role: 'taker', mount: $('#callMount'),
+    onUploaded: () => { toast('已上传，买家可查看'); load(); }
+  });
+  currentCall.start();
+}
+
+$$('.modal').forEach(m => m.addEventListener('click', e => { if (e.target === m) { m.classList.remove('open'); if (currentCall) { currentCall.hangup(false); currentCall = null; } } }));
+
+load();
+setInterval(load, 5000);
+</script>
+</body>
+</html>

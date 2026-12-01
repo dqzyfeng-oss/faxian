@@ -1,0 +1,15 @@
+{
+  "name": "faxian",
+  "version": "0.1.0",
+  "private": true,
+  "description": "发现 — 实时视频任务平台 双端 Demo（买家端 / 接单人端）",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "ws": "^8.18.0"
+  }
+}
