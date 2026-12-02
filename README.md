@@ -24,7 +24,21 @@ npm start
 3. 两边分别点「进入连线」；接单人点「开始录制」，结束前点「停止并上传」。
 4. 买家端出现「查看回放」：带水印、显示剩余保留小时数，可点「收藏」延长到 180 天。
 
-> 手机浏览器用摄像头需要 `https` 或 `localhost`。局域网 `http://IP:3000` 在 iOS Safari 上可能拿不到摄像头——用电脑双标签页演示最稳，或用 `ngrok` / `cloudflared` 套一层 https。
+> 手机浏览器用摄像头需要 `https` 或 `localhost`。局域网 `http://IP:3000` 在 iOS Safari 上拿不到摄像头。
+
+### 手机 / 外部测试（公网 https）
+
+双击桌面的 **发现Demo-公网.command**，它会启动服务并开一条临时 https 隧道，打印形如
+`https://xxxxx.app.lhr.life` 的地址 —— 手机直接打开就能用摄像头，发给别人也能测。
+
+手动等价命令：
+
+```bash
+ssh -R 80:localhost:3000 nokey@localhost.run      # 免费、免注册，链接每次重启都变
+# 备选：cloudflared tunnel --url http://127.0.0.1:3000   （可能被限流 429）
+```
+
+注意：免费线路有约 1 秒延迟，链接随进程关闭失效；仅用于演示，不要用于真实交易。
 
 ## 目录
 
