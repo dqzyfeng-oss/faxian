@@ -40,6 +40,17 @@ ssh -R 80:localhost:3000 nokey@localhost.run      # 免费、免注册，链接�
 
 注意：免费线路有约 1 秒延迟，链接随进程关闭失效；仅用于演示，不要用于真实交易。
 
+### 固定地址部署（Render，免费）
+
+仓库里已有 `render.yaml`，Dashboard 创建服务时会自动识别：
+
+1. <https://dashboard.render.com> → **Sign in with GitHub**
+2. **New → Web Service** → 选 `faxian` 仓库
+3. Runtime 选 **Node**，Build `npm install`，Start `npm start`，Plan **Free**，Region **Singapore**
+4. Create Web Service，等 2–3 分钟，得到固定地址 `https://faxian-xxxx.onrender.com`
+
+免费实例 15 分钟无访问会休眠，首次打开需等 30 秒左右；数据写在临时磁盘，重启会清空（演示够用）。
+
 ## 目录
 
 ```
