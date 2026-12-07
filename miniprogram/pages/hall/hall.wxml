@@ -1,0 +1,25 @@
+<view class="head row">
+  <view>
+    <view class="title">任务大厅</view>
+    <view class="muted">别人接单，替你现场看</view>
+  </view>
+  <view class="spacer"></view>
+  <view class="btn mini" bindtap="goPublish">发任务</view>
+</view>
+
+<view wx:if="{{loading}}" class="card muted">加载中…</view>
+<view wx:elif="{{err}}" class="card">
+  <view class="muted">加载失败：{{err}}</view>
+  <view class="btn ghost" style="margin-top:16rpx" bindtap="load">重试</view>
+</view>
+<view wx:elif="{{list.length === 0}}" class="card muted">还没有任务，点右上角发一个。</view>
+
+<view wx:for="{{list}}" wx:key="id" class="card task" data-id="{{item.id}}" bindtap="open">
+  <view class="row">
+    <view class="tag">{{item.statusText}}</view>
+    <view class="spacer"></view>
+    <view class="price">¥{{item.price}}</view>
+  </view>
+  <view class="t-title">{{item.title}}</view>
+  <view class="muted">{{item.city}} · {{item.minutes}} 分钟 · {{item.timeText}}</view>
+</view>

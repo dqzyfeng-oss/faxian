@@ -1,0 +1,18 @@
+<view class="head">
+  <view class="title">{{nick}}</view>
+  <view class="muted">骨架阶段为固定演示昵称，接微信登录后显示头像昵称</view>
+</view>
+
+<view class="sec">我发布的</view>
+<view wx:if="{{mine.length === 0}}" class="card muted">还没有发布过任务。</view>
+<view wx:for="{{mine}}" wx:key="id" class="card t" data-id="{{item.id}}" bindtap="open">
+  <view class="row"><view class="t-title">{{item.title}}</view><view class="spacer"></view><view class="tag">{{item.statusText}}</view></view>
+  <view class="muted">¥{{item.price}}</view>
+</view>
+
+<view class="sec">我接的单</view>
+<view wx:if="{{taken.length === 0}}" class="card muted">还没有接过任务。</view>
+<view wx:for="{{taken}}" wx:key="id" class="card t" data-id="{{item.id}}" bindtap="open">
+  <view class="row"><view class="t-title">{{item.title}}</view><view class="spacer"></view><view class="tag">{{item.statusText}}</view></view>
+  <view class="muted">¥{{item.price}}</view>
+</view>

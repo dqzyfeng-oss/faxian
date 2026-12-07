@@ -1,0 +1,31 @@
+<view wx:if="{{task}}">
+  <view class="card">
+    <view class="row">
+      <view class="tag">{{task.statusText}}</view>
+      <view class="spacer"></view>
+      <view class="price">¥{{task.price}}</view>
+    </view>
+    <view class="t-title">{{task.title}}</view>
+    <view class="muted">{{task.city}} · {{task.minutes}} 分钟 · {{task.timeText}}</view>
+    <view class="desc" wx:if="{{task.desc}}">{{task.desc}}</view>
+  </view>
+
+  <view class="card">
+    <view class="kv row"><view class="muted">发单方</view><view class="spacer"></view><view>{{task.buyer}}</view></view>
+    <view class="kv row"><view class="muted">接单人</view><view class="spacer"></view><view>{{task.taker || '暂无人接'}}</view></view>
+  </view>
+
+  <view class="card" wx:if="{{videos.length}}">
+    <view class="muted" style="margin-bottom:12rpx">已交付视频（保留 72 小时，不支持下载）</view>
+    <view wx:for="{{videos}}" wx:key="id" class="vid">
+      <view>水印号 {{item.watermarkId}}</view>
+      <view class="muted">{{item.size}} 字节 · {{item.favorited ? '已收藏（延长至 180 天）' : '未收藏'}}</view>
+    </view>
+  </view>
+
+  <view class="actions">
+    <view wx:if="{{task.status === 'published'}}" class="btn" bindtap="claim">接单</view>
+    <view wx:if="{{task.status === 'claimed'}}" class="btn" bindtap="goLive">开始连线</view>
+    <view wx:if="{{task.status === 'live' || task.status === 'delivered'}}" class="btn ghost" bindtap="finish">结束任务</view>
+  </view>
+</view>

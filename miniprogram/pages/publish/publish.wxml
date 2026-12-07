@@ -1,0 +1,32 @@
+<view class="card">
+  <view class="label">任务标题</view>
+  <input class="input" placeholder="例：帮我看下这台二手车有没有划痕" value="{{title}}" data-f="title" bindinput="onInput" />
+
+  <view class="label">要拍什么 / 要问什么</view>
+  <textarea class="input area" placeholder="说清楚要看哪几个部位、要问哪几个问题" value="{{desc}}" data-f="desc" bindinput="onInput" maxlength="500" />
+
+  <view class="voice">
+    <view class="btn ghost" bindtouchstart="voiceStart" bindtouchend="voiceEnd">按住说话</view>
+    <view wx:if="{{recording}}" class="muted rec">● 正在录音，松手结束</view>
+    <view wx:elif="{{voiceTip}}" class="muted">{{voiceTip}}</view>
+  </view>
+
+  <view class="row two">
+    <view class="col">
+      <view class="label">报酬（元）</view>
+      <input class="input" type="digit" placeholder="30" value="{{price}}" data-f="price" bindinput="onInput" />
+    </view>
+    <view class="col">
+      <view class="label">时长（分钟）</view>
+      <input class="input" type="number" value="{{minutes}}" data-f="minutes" bindinput="onInput" />
+    </view>
+  </view>
+
+  <view class="label">地点</view>
+  <input class="input" placeholder="例：杭州西湖区文三路" value="{{city}}" data-f="city" bindinput="onInput" />
+</view>
+
+<view class="actions">
+  <view class="btn" bindtap="submit">发布任务</view>
+  <view class="muted tip">发布前会弹出金额确认；任务内容将做内容安全校验。</view>
+</view>

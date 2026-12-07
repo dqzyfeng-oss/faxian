@@ -1,0 +1,12 @@
+.label { font-size: 26rpx; color: #6b7280; margin: 20rpx 0 10rpx; }
+.input {
+  background: #f7f7f9; border: 1rpx solid #e6e8ec; border-radius: 14rpx;
+  padding: 22rpx; font-size: 30rpx; min-height: 44rpx;
+}
+.area { height: 180rpx; }
+.voice { margin-top: 20rpx; }
+.rec { color: #c0392b; margin-top: 12rpx; }
+.two { gap: 20rpx; margin-top: 4rpx; }
+.col { flex: 1; }
+.actions { padding: 8rpx 24rpx 40rpx; }
+.tip { margin-top: 16rpx; text-align: center; }

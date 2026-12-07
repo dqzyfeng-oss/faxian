@@ -1,0 +1,13 @@
+.head { padding: 32rpx 24rpx 8rpx; }
+.title { font-size: 44rpx; font-weight: 700; }
+.btn.mini { padding: 16rpx 28rpx; font-size: 26rpx; }
+.task { }
+.tag {
+  font-size: 22rpx;
+  color: #0b7a3b;
+  background: #e7f7ee;
+  border-radius: 8rpx;
+  padding: 4rpx 12rpx;
+}
+.price { font-size: 34rpx; font-weight: 700; }
+.t-title { font-size: 32rpx; font-weight: 600; margin: 12rpx 0 8rpx; }
