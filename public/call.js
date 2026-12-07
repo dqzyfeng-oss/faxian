@@ -19,6 +19,7 @@ function createCall({ taskId, role, mount, onUploaded }) {
       <button class="ghost" id="btnHang">挂断</button>
     </div>
     <p class="note" style="margin-top:8px">通话内容将录制并保留 72 小时；客户端不支持下载。</p>
+    <p class="note" id="echoTip" style="margin-top:4px;color:#c98a00">听到回音？让对方戴耳机或把音量调小——多半是喇叭声被麦克风又收了一遍。</p>
   `;
 
   const localVideo = $('#localVideo', mount);
@@ -32,7 +33,14 @@ function createCall({ taskId, role, mount, onUploaded }) {
   async function start() {
     try {
       localStream = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 1280 }, facingMode: 'environment' }, audio: true
+        video: { width: { ideal: 1280 }, facingMode: 'environment' },
+        // 显式开启回声消除/降噪/自动增益：iOS Safari 不传这些参数时经常不开 AEC，导致对方听到自己
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+          channelCount: 1
+        }
       });
       localVideo.srcObject = localStream;
     } catch (e) {
