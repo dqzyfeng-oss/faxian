@@ -37,14 +37,23 @@
     </div>
     <div class="row">
       <div class="grow">
-        <label>时长（分钟）</label>
-        <input id="minutes" type="number" value="15" min="5" step="5">
+        <label>单价（元/分钟）</label>
+        <input id="unitPrice" type="number" value="1" min="1" step="1">
       </div>
       <div class="grow">
-        <label>报酬（元，演示不支付）</label>
-        <input id="price" type="number" value="38" min="1" step="1">
+        <label>时长</label>
+        <select id="minutes">
+          <option value="5">5 分钟</option>
+          <option value="10">10 分钟</option>
+          <option value="15" selected>15 分钟</option>
+          <option value="20">20 分钟</option>
+          <option value="30">30 分钟</option>
+          <option value="45">45 分钟</option>
+          <option value="60">60 分钟</option>
+        </select>
       </div>
     </div>
+    <p class="note" id="totalHint">预付合计 ¥15（10 秒内挂断不计费，余数超 30 秒按 1 分钟，未用完退回）</p>
     <div class="btn-row"><button id="btnCreate">发布任务</button></div>
   </div>
 
@@ -86,22 +95,24 @@ $('#who').textContent = '买家 · ' + me.name;
 let currentCall = null, playTimer = null, favVideoId = null;
 
 async function loadTasks() {
-  const all = await api.get('/api/tasks');
+  const all = await api.get('/api/tasks?limit=50');
   const mine = all.filter(t => t.buyer === me.name);
   const box = $('#myTasks');
   if (!mine.length) { box.innerHTML = '<div class="empty">还没有任务，上面发一个试试</div>'; return; }
   box.innerHTML = mine.map(t => `
     <div class="task">
-      <div class="row"><h3 class="grow">${esc(t.title)}</h3><span class="price">${fmtMoney(t.price)}</span></div>
+      <div class="row"><h3 class="grow">${esc(t.title)}</h3><span class="price">¥${t.unitPrice || 1}/分钟</span></div>
       <div class="meta">
         <span class="badge ${t.status}">${statusText[t.status]}</span>
-        <span>${esc(t.city)}</span><span>${t.minutes} 分钟</span><span>${esc(t.template)}</span>
+        <span>${esc(t.city)}</span><span>${t.minutes} 分钟</span><span>预付 ${fmtMoney(t.prepaidAmount || t.price)}</span>
         ${t.taker ? `<span>接单人：${esc(t.taker)}</span>` : ''}
       </div>
       <div class="btn-row">
         ${(t.status === 'claimed' || t.status === 'live') ? `<button onclick="openCall('${t.id}','${esc(t.title)}')">进入连线</button>` : ''}
         ${(t.videoIds && t.videoIds.length) ? `<button class="ghost" onclick="openPlay('${t.id}')">查看回放</button>` : ''}
-        ${(t.status === 'delivered') ? `<button class="ghost" onclick="closeTask('${t.id}')">确认完成</button>` : ''}
+        ${(t.status === 'delivered') ? `<button onclick="closeTask('${t.id}','done')">确认完成并结算</button>` : ''}
+        ${(t.status === 'delivered') ? `<button class="ghost" onclick="closeTask('${t.id}','unsatisfied')">未达标（挂起）</button>` : ''}
+        ${t.bill ? `<span class="note">结算：${t.bill.billableMinutes} 分钟 ¥${t.bill.amount}，退回 ¥${t.bill.refund}${t.bill.held ? '（挂起）' : ''}</span>` : ''}
       </div>
     </div>`).join('');
 }
@@ -111,7 +122,9 @@ const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '
 $('#btnCreate').onclick = async () => {
   const body = {
     title: $('#title').value.trim(), desc: $('#desc').value.trim(), city: $('#city').value.trim(),
-    template: $('#template').value, minutes: Number($('#minutes').value), price: Number($('#price').value),
+    template: $('#template').value,
+    minutes: Number($('#minutes').value),
+    unitPrice: Number($('#unitPrice').value),
     buyer: me.name
   };
   if (!body.title) return toast('先填要看什么');
@@ -128,7 +141,8 @@ async function openCall(taskId, title) {
   await api.post(`/api/tasks/${taskId}/live`);
   currentCall = createCall({
     taskId, role: 'buyer', mount: $('#callMount'),
-    onUploaded: () => { toast('对方已上传录制'); loadTasks(); }
+    onUploaded: () => { toast('对方已上传录制'); loadTasks(); },
+    onEnded: () => loadTasks()
   });
   currentCall.start();
 }
@@ -163,11 +177,25 @@ $('#btnFav').onclick = async () => {
   $('#playRetention').textContent = `剩余 ${v.remainingHours} 小时`;
 };
 
-async function closeTask(id) {
-  await api.post(`/api/tasks/${id}/close`);
-  toast('已确认完成');
+async function closeTask(id, reason) {
+  const res = await api.post(`/api/tasks/${id}/end`, { by: 'buyer', reason });
+  if (res.error) return toast(res.error);
+  const b = res.bill;
+  toast(reason === 'unsatisfied'
+    ? `已挂起待裁决：暂计 ¥${b.amount}`
+    : `结算完成：计费 ${b.billableMinutes} 分钟 ¥${b.amount}，退回 ¥${b.refund}`, 4000);
   loadTasks();
 }
+
+/* 预付合计实时提示 */
+function updateTotal() {
+  const u = Number($('#unitPrice').value) || 0;
+  const m = Number($('#minutes').value) || 0;
+  $('#totalHint').textContent = `预付合计 ${fmtMoney(u * m)}（10 秒内挂断不计费，余数超 30 秒按 1 分钟，未用完退回）`;
+}
+$('#unitPrice').oninput = updateTotal;
+$('#minutes').onchange = updateTotal;
+updateTotal();
 
 function closeModals() {
   $$('.modal').forEach(m => m.classList.remove('open'));

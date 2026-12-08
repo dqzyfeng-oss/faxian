@@ -51,24 +51,25 @@ let currentCall = null;
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 async function load() {
-  const all = await api.get('/api/tasks');
+  const all = await api.get('/api/tasks?limit=50');
   const hall = all.filter(t => t.status === 'published');
   const mine = all.filter(t => t.taker === me.name && t.status !== 'closed');
 
   $('#hall').innerHTML = hall.length ? hall.map(t => `
     <div class="task">
-      <div class="row"><h3 class="grow">${esc(t.title)}</h3><span class="price">${fmtMoney(t.price)}</span></div>
+      <div class="row"><h3 class="grow">${esc(t.title)}</h3><span class="price">¥${t.unitPrice || 1}/分钟</span></div>
       <div class="meta"><span class="badge published">待接单</span><span>${esc(t.city)}</span>
-        <span>${t.minutes} 分钟</span><span>${esc(t.template)}</span></div>
+        <span>${t.minutes} 分钟</span><span>预付 ${fmtMoney(t.prepaidAmount || t.price)}</span></div>
       ${t.desc ? `<p class="note" style="margin:8px 0 0">${esc(t.desc)}</p>` : ''}
       <div class="btn-row"><button onclick="claim('${t.id}')">接单</button></div>
     </div>`).join('') : '<div class="empty">暂无任务，等买家发单</div>';
 
   $('#mine').innerHTML = mine.length ? mine.map(t => `
     <div class="task">
-      <div class="row"><h3 class="grow">${esc(t.title)}</h3><span class="price">${fmtMoney(t.price)}</span></div>
+      <div class="row"><h3 class="grow">${esc(t.title)}</h3><span class="price">¥${t.unitPrice || 1}/分钟</span></div>
       <div class="meta"><span class="badge ${t.status}">${statusText[t.status]}</span>
-        <span>买家：${esc(t.buyer)}</span><span>${esc(t.city)}</span></div>
+        <span>买家：${esc(t.buyer)}</span><span>${esc(t.city)}</span><span>${t.minutes} 分钟</span></div>
+      ${t.bill ? `<p class="note" style="margin:6px 0 0">本单结算：${t.bill.billableMinutes} 分钟 ¥${t.bill.amount}${t.bill.held ? '（争议挂起）' : ''}</p>` : ''}
       <div class="btn-row">
         ${(t.status === 'claimed' || t.status === 'live') ? `<button onclick="openCall('${t.id}','${esc(t.title)}')">进入连线</button>` : ''}
         ${(t.status === 'delivered') ? `<button class="ghost" disabled>已交付</button>` : ''}
@@ -89,7 +90,8 @@ async function openCall(taskId, title) {
   await api.post(`/api/tasks/${taskId}/live`);
   currentCall = createCall({
     taskId, role: 'taker', mount: $('#callMount'),
-    onUploaded: () => { toast('已上传，买家可查看'); load(); }
+    onUploaded: () => { toast('已上传，买家可查看'); load(); },
+    onEnded: () => load()
   });
   currentCall.start();
 }

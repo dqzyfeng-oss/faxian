@@ -1,5 +1,5 @@
 /* 实时连线：WebRTC + 信令 + 录制上传（接单端录制） */
-function createCall({ taskId, role, mount, onUploaded }) {
+function createCall({ taskId, role, mount, onUploaded, onEnded }) {
   mount.innerHTML = `
     <div class="vid" id="vidBox">
       <video id="remoteVideo" autoplay playsinline></video>
@@ -16,7 +16,19 @@ function createCall({ taskId, role, mount, onUploaded }) {
       <button class="ghost" id="btnMute">静音</button>
       <button class="ghost" id="btnCam">关摄像头</button>
       ${role === 'taker' ? '<button id="btnRec" class="danger">开始录制</button>' : ''}
-      <button class="ghost" id="btnHang">挂断</button>
+      ${role === 'buyer'
+        ? '<button id="btnEndOk">结束并结算</button><button class="ghost" id="btnEndBad">未达标（挂起）</button>'
+        : '<button class="ghost" id="btnHang">挂断</button>'}
+    </div>
+    <div class="row" id="billBar" style="margin-top:8px;align-items:center;font-size:13px">
+      <span class="note">计时</span>&nbsp;<b id="clock">0:00</b>
+      <span class="spacer"></span>
+      <span class="note">已产生</span>&nbsp;<b id="amount">¥0</b>
+      <span class="spacer"></span>
+      <span class="note" id="left">剩余 --</span>
+    </div>
+    <div class="btn-row" id="extendRow" style="display:none">
+      <button class="ghost" id="btnExtend">续费 +5 分钟</button>
     </div>
     <p class="note" style="margin-top:8px">通话内容将录制并保留 72 小时；客户端不支持下载。</p>
     <p class="note" id="echoTip" style="margin-top:4px;color:#c98a00">听到回音？让对方戴耳机或把音量调小——多半是喇叭声被麦克风又收了一遍。</p>
@@ -27,7 +39,7 @@ function createCall({ taskId, role, mount, onUploaded }) {
   const stateEl = $('#callState', mount);
   const recEl = $('#recState', mount);
 
-  let pc, ws, localStream, recorder, chunks = [], muted = false, camOff = false;
+  let pc, ws, localStream, recorder, chunks = [], muted = false, camOff = false, billTimer = null;
   const setState = (s) => (stateEl.textContent = s);
 
   async function start() {
@@ -66,6 +78,8 @@ function createCall({ taskId, role, mount, onUploaded }) {
       setState({ connected: '已连线', connecting: '连接中…', disconnected: '对方网络中断', failed: '连接失败，可重试', closed: '已挂断' }[pc.connectionState] || pc.connectionState);
     };
     pc.onicecandidate = (ev) => { if (ev.candidate) send({ type: 'ice', candidate: ev.candidate }); };
+
+    startBilling();
 
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     ws = new WebSocket(`${proto}://${location.host}/ws?room=${encodeURIComponent(taskId)}&role=${role}`);
@@ -112,11 +126,49 @@ function createCall({ taskId, role, mount, onUploaded }) {
 
   function hangup(remote) {
     if (!remote) send({ type: 'bye' });
+    if (billTimer) { clearInterval(billTimer); billTimer = null; }
     if (recorder && recorder.state === 'recording') stopRecord();
     localStream && localStream.getTracks().forEach(t => t.stop());
     pc && pc.close();
     ws && ws.close();
     setState('已挂断');
+  }
+
+  /* ---------- 计时 / 计费（服务端为准） ---------- */
+  const fmtClock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+
+  async function refreshBill() {
+    let b;
+    try { b = await api.get(`/api/tasks/${taskId}/bill`); } catch { return; }
+    if (!b || b.error) return;
+    const clock = $('#clock', mount), amt = $('#amount', mount), left = $('#left', mount);
+    if (clock) clock.textContent = fmtClock(b.seconds);
+    if (amt) amt.textContent = '¥' + Number(b.live.amount).toFixed(2);
+    if (left) {
+      left.textContent = b.remainingSeconds > 0 ? '剩余 ' + fmtClock(b.remainingSeconds) : '已到时长';
+      left.style.color = b.warnExtension ? '#c2410c' : '';
+    }
+    const row = $('#extendRow', mount);
+    if (row && role === 'buyer') row.style.display = b.warnExtension ? '' : 'none';
+  }
+
+  function startBilling() {
+    if (billTimer) clearInterval(billTimer);
+    refreshBill();
+    billTimer = setInterval(refreshBill, 5000);
+  }
+
+  /* 结束并结算：reason = done | unsatisfied | conflict */
+  async function endCall(reason) {
+    hangup(false);
+    const res = await api.post(`/api/tasks/${taskId}/end`, { by: role, reason });
+    if (res && res.bill) {
+      const b = res.bill;
+      toast(`${reason === 'unsatisfied' ? '已挂起待裁决' : '结算完成'}：计费 ${b.billableMinutes} 分钟 ¥${b.amount}，退回 ¥${b.refund}`, 4000);
+    } else {
+      toast('结算完成');
+    }
+    onEnded && onEnded(res);
   }
 
   /* 录制（接单端）：录本地流，挂断时上传 */
@@ -164,12 +216,24 @@ function createCall({ taskId, role, mount, onUploaded }) {
     localStream.getVideoTracks().forEach(t => (t.enabled = !camOff));
     $('#btnCam', mount).textContent = camOff ? '开摄像头' : '关摄像头';
   };
-  $('#btnHang', mount).onclick = () => hangup(false);
+  if ($('#btnHang', mount)) $('#btnHang', mount).onclick = () => endCall('done');
+  if ($('#btnEndOk', mount)) $('#btnEndOk', mount).onclick = () => {
+    if (confirm('结束本次连线并结算？\n按实际时长计费，未用完的分钟数退回。')) endCall('done');
+  };
+  if ($('#btnEndBad', mount)) $('#btnEndBad', mount).onclick = () => {
+    if (confirm('标记接单人未达标？\n费用将先挂起，平台调取录像后再裁决。')) endCall('unsatisfied');
+  };
+  if ($('#btnExtend', mount)) $('#btnExtend', mount).onclick = async () => {
+    const r = await api.post(`/api/tasks/${taskId}/extend`, { minutes: 5 });
+    if (r.error) return toast(r.error);
+    toast('已续 5 分钟，预付 ¥' + r.prepaidAmount);
+    refreshBill();
+  };
   if (role === 'taker') {
     $('#btnRec', mount).onclick = () => {
       if (!recorder || recorder.state !== 'recording') startRecord(); else stopRecord();
     };
   }
 
-  return { start, hangup };
+  return { start, hangup, endCall };
 }
