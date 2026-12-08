@@ -7,12 +7,25 @@
   <view class="btn mini" bindtap="goPublish">发任务</view>
 </view>
 
-<view wx:if="{{loading}}" class="card muted">加载中…</view>
+<!-- 筛选 -->
+<view class="filters">
+  <input class="city" placeholder="城市/商圈" value="{{city}}" confirm-type="search"
+         bindinput="onCity" bindconfirm="onCityConfirm" />
+  <picker mode="selector" range="{{priceOpts}}" value="{{priceIdx}}" bindchange="onPrice">
+    <view class="chip">{{priceOpts[priceIdx]}}</view>
+  </picker>
+  <picker mode="selector" range="{{minOpts}}" value="{{minIdx}}" bindchange="onMin">
+    <view class="chip">{{minOpts[minIdx]}}</view>
+  </picker>
+  <view wx:if="{{city || priceIdx || minIdx}}" class="chip reset" bindtap="clearFilters">重置</view>
+</view>
+
+<view wx:if="{{loading && list.length === 0}}" class="card muted">加载中…</view>
 <view wx:elif="{{err}}" class="card">
   <view class="muted">加载失败：{{err}}</view>
   <view class="btn ghost" style="margin-top:16rpx" bindtap="load">重试</view>
 </view>
-<view wx:elif="{{list.length === 0}}" class="card muted">还没有任务，点右上角发一个。</view>
+<view wx:elif="{{list.length === 0}}" class="card muted">没有符合条件的任务，换个筛选试试。</view>
 
 <view wx:for="{{list}}" wx:key="id" class="card task" data-id="{{item.id}}" bindtap="open">
   <view class="row">
@@ -22,4 +35,8 @@
   </view>
   <view class="t-title">{{item.title}}</view>
   <view class="muted">{{item.city}} · {{item.minutes}} 分钟 · 预付 ¥{{item.prepaidAmount || item.price}}</view>
+</view>
+
+<view wx:if="{{list.length}}" class="muted foot">
+  {{loading ? '加载中…' : (hasMore ? '上拉加载更多' : '没有更多了')}}
 </view>

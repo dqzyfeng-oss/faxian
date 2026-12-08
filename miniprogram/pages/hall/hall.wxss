@@ -11,4 +11,9 @@
 }
 .price { font-size: 34rpx; font-weight: 700; }
 .unit { font-size: 22rpx; font-weight: 400; color: #6b7280; }
+.filters { display: flex; align-items: center; gap: 12rpx; padding: 8rpx 24rpx 4rpx; flex-wrap: wrap; }
+.city { flex: 1; min-width: 200rpx; background: #fff; border: 1rpx solid #e6e8ec; border-radius: 999rpx; padding: 12rpx 22rpx; font-size: 26rpx; }
+.chip { background: #fff; border: 1rpx solid #e6e8ec; border-radius: 999rpx; padding: 12rpx 22rpx; font-size: 26rpx; color: #374151; }
+.chip.reset { color: #b91c1c; border-color: #f3c9c9; }
+.foot { text-align: center; padding: 24rpx 0 40rpx; }
 .t-title { font-size: 32rpx; font-weight: 600; margin: 12rpx 0 8rpx; }

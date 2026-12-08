@@ -101,6 +101,27 @@ Page({
       .catch(e => wx.showToast({ title: e.message, icon: 'none' }));
   },
 
+  /* 到点前续费：加一个预置时长 */
+  extend() {
+    const t = this.data.task;
+    wx.showActionSheet({
+      itemList: ['+5 分钟', '+10 分钟', '+15 分钟'],
+      success: (r) => {
+        const add = [5, 10, 15][r.tapIndex];
+        api.extend(t.id, add)
+          .then((res) => {
+            this.setData({
+              task: Object.assign({}, this.data.task, {
+                minutes: res.task.minutes, prepaidAmount: res.prepaidAmount, price: res.prepaidAmount
+              })
+            });
+            wx.showToast({ title: `已续 ${add} 分钟，预付 ¥${res.prepaidAmount}` });
+          })
+          .catch(e => wx.showToast({ title: e.message, icon: 'none' }));
+      }
+    });
+  },
+
   /* 买家主动结束：正常结束 / 服务不达标 */
   askEnd() {
     wx.showActionSheet({

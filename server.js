@@ -43,11 +43,30 @@ app.use(express.static(path.join(ROOT, 'public')));
 
 /* ---------------- 任务 ---------------- */
 app.get('/api/tasks', (req, res) => {
-  const { scope } = req.query; // hall | mine
-  let list = db.tasks.slice().sort((a, b) => b.createdAt - a.createdAt);
+  const { scope, city, maxPrice, minMinutes, limit, offset, sort } = req.query;
+  let list = db.tasks.slice();
   if (scope === 'hall') list = list.filter(t => t.status === 'published');
-  res.json(list);
+  if (city) list = list.filter(t => (t.city || '').includes(city));
+  if (maxPrice) list = list.filter(t => Number(t.unitPrice) <= Number(maxPrice));
+  if (minMinutes) list = list.filter(t => Number(t.minutes) >= Number(minMinutes));
+
+  list.sort((a, b) => {
+    if (sort === 'new') return b.createdAt - a.createdAt;
+    // 默认：信用加权（评分高、无违规的排前），再按时间
+    const sa = scoreOf(a.buyer), sb = scoreOf(b.buyer);
+    const wa = (sa.avg || 5) - (sa.banned ? 3 : 0);
+    const wb = (sb.avg || 5) - (sb.banned ? 3 : 0);
+    if (Math.abs(wa - wb) > 0.05) return wb - wa;
+    return b.createdAt - a.createdAt;
+  });
+
+  const total = list.length;
+  const off = Number(offset) || 0;
+  const lim = Math.min(50, Number(limit) || 20);
+  res.setHeader('X-Total-Count', String(total));
+  res.json(list.slice(off, off + lim));   // 保持数组返回，兼容 H5 现有调用
 });
+
 
 app.post('/api/tasks', (req, res) => {
   const { title, desc, price, city, template, buyer, minutes, unitPrice } = req.body || {};
@@ -187,6 +206,59 @@ app.post('/api/tasks/:id/end', (req, res) => {
   t.liveEndedAt = now();
   save();
   res.json({ task: t, bill });
+});
+
+/* 续费：连线中加时长（预付同步增加） */
+app.post('/api/tasks/:id/extend', (req, res) => {
+  const t = db.tasks.find(x => x.id === req.params.id);
+  if (!t) return res.status(404).json({ error: '任务不存在' });
+  if (t.status !== 'live') return res.status(409).json({ error: '只有连线中才能续费' });
+  const add = Math.min(BILL.maxMinutes, Math.max(BILL.minMinutes, Number(req.body && req.body.minutes) || 5));
+  t.minutes += add;
+  t.prepaidAmount = +(t.minutes * t.unitPrice).toFixed(2);
+  t.price = t.prepaidAmount;
+  t.extends = t.extends || [];
+  t.extends.push({ minutes: add, amount: +(add * t.unitPrice).toFixed(2), at: now() });
+  save();
+  res.json({ task: t, addedMinutes: add, prepaidAmount: t.prepaidAmount });
+});
+
+/* 争议裁决（运营后台用）
+ * result: refund（全额退给买家）| split（按比例分）| settle（全额结算给接单人）
+ */
+app.post('/api/tasks/:id/resolve', (req, res) => {
+  const t = db.tasks.find(x => x.id === req.params.id);
+  if (!t) return res.status(404).json({ error: '任务不存在' });
+  if (!t.dispute) return res.status(409).json({ error: '该任务没有争议' });
+  const { result = 'split', ratio = 0.5, note = '' } = req.body || {};
+  const prepaid = t.prepaidAmount || t.price || 0;
+  let amount = t.bill ? t.bill.amount : 0;
+  if (result === 'refund') amount = 0;
+  else if (result === 'settle') amount = prepaid;
+  else amount = +(prepaid * Math.min(1, Math.max(0, Number(ratio)))).toFixed(2);
+
+  t.bill = Object.assign({}, t.bill || {}, {
+    amount,
+    refund: +(prepaid - amount).toFixed(2),
+    settled: true, held: false,
+    resolvedAt: now(), resolveResult: result, resolveNote: note
+  });
+  t.dispute.status = 'resolved';
+  t.dispute.result = result;
+  t.dispute.resolvedAt = now();
+  t.status = 'closed';
+  save();
+  res.json({ task: t, bill: t.bill });
+});
+
+/* 运营后台汇总 */
+app.get('/api/admin/summary', (req, res) => {
+  const disputes = db.tasks.filter(t => t.dispute && t.dispute.status === 'pending')
+    .map(t => ({ id: t.id, title: t.title, buyer: t.buyer, taker: t.taker, prepaid: t.prepaidAmount, bill: t.bill, dispute: t.dispute, videos: t.videoIds.length }));
+  const reports = db.reports.filter(r => r.status === 'pending');
+  const counts = {};
+  for (const t of db.tasks) counts[t.status] = (counts[t.status] || 0) + 1;
+  res.json({ disputes, reports, counts, users: Object.values(db.users).filter(u => u.banned || u.warns) });
 });
 
 /* 旧接口保留：等价于 end(reason:'done') */

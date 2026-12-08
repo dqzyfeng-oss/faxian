@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>发现 · 运营后台</title>
+<style>
+  :root { --ink:#14161a; --muted:#6b7280; --line:#e6e8ec; --bg:#f5f5f7; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.5 -apple-system,"PingFang SC",sans-serif; }
+  header { padding:18px 24px; background:#14161a; color:#fff; display:flex; align-items:center; gap:12px; }
+  header h1 { font-size:16px; margin:0; font-weight:600; }
+  header .pill { font-size:12px; background:#2b2f36; padding:3px 10px; border-radius:999px; color:#c9ced6; }
+  main { max-width:1080px; margin:0 auto; padding:20px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:14px; }
+  .row { display:flex; align-items:center; gap:10px; }
+  .spacer { flex:1; }
+  .muted { color:var(--muted); font-size:12px; }
+  .title { font-weight:600; }
+  button { font:inherit; border:1px solid var(--line); background:#fff; border-radius:8px; padding:6px 12px; cursor:pointer; }
+  button.primary { background:#14161a; color:#fff; border-color:#14161a; }
+  button.danger { color:#b91c1c; border-color:#f3c9c9; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th,td { text-align:left; padding:8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  .empty { color:var(--muted); padding:12px 0; }
+  .amt { font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<header>
+  <h1>发现 · 运营后台</h1>
+  <span class="pill" id="counts">加载中…</span>
+  <span class="spacer"></span>
+  <button onclick="load()">刷新</button>
+</header>
+<main>
+  <div class="card">
+    <div class="row"><span class="title">待裁决争议</span><span class="muted">（凭录像判定：全退 / 按比例 / 全结算）</span></div>
+    <div id="disputes"></div>
+  </div>
+
+  <div class="card">
+    <div class="row"><span class="title">待处理举报</span><span class="muted">（冲突类已自动限制接单）</span></div>
+    <div id="reports"></div>
+  </div>
+
+  <div class="card">
+    <div class="row"><span class="title">信用异常账号</span></div>
+    <div id="users"></div>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+async function load() {
+  const r = await fetch('/api/admin/summary');
+  const d = await r.json();
+  $('counts').textContent = Object.entries(d.counts || {}).map(([k, v]) => `${k} ${v}`).join(' · ') || '暂无任务';
+
+  $('disputes').innerHTML = d.disputes.length ? '' : '<div class="empty">暂无待裁决</div>';
+  for (const t of d.disputes) {
+    const b = t.bill || {};
+    const el = document.createElement('div');
+    el.className = 'card';
+    el.innerHTML = `
+      <div class="row">
+        <span class="title">${esc(t.title)}</span>
+        <span class="spacer"></span>
+        <span class="muted">${esc(t.id)}</span>
+      </div>
+      <div class="muted">买家 ${esc(t.buyer)} · 接单人 ${esc(t.taker || '-')} · 预付 ¥${t.prepaid} · 已录像 ${t.videos} 段</div>
+      <div class="muted">用时 ${b.seconds || 0} 秒，暂计 ¥${b.amount || 0}；理由：${esc(t.dispute.note || t.dispute.reason)}</div>
+      <div class="row" style="margin-top:10px">
+        <button class="danger" onclick="resolve('${t.id}','refund')">全额退买家</button>
+        <button onclick="resolve('${t.id}','split',0.5)">各半（退 50%）</button>
+        <button class="primary" onclick="resolve('${t.id}','settle')">全额结算给接单人</button>
+      </div>`;
+    $('disputes').appendChild(el);
+  }
+
+  $('reports').innerHTML = d.reports.length ? '' : '<div class="empty">暂无待处理举报</div>';
+  if (d.reports.length) {
+    const tb = document.createElement('table');
+    tb.innerHTML = '<tr><th>任务</th><th>被举报</th><th>理由</th><th>备注</th><th></th></tr>';
+    for (const r of d.reports) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td class="muted">${esc(r.taskId || '-')}</td><td>${esc(r.against)}</td><td>${esc(r.reason)}</td><td class="muted">${esc(r.note)}</td>
+        <td><button onclick="resolveReport('${r.id}','upheld')">属实</button>
+            <button onclick="resolveReport('${r.id}','dismissed')">不实</button></td>`;
+      tb.appendChild(tr);
+    }
+    $('reports').appendChild(tb);
+  }
+
+  $('users').innerHTML = (d.users && d.users.length) ? '' : '<div class="empty">暂无</div>';
+  if (d.users && d.users.length) {
+    const tb = document.createElement('table');
+    tb.innerHTML = '<tr><th>账号</th><th>违规次数</th><th>状态</th></tr>';
+    for (const u of d.users) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${esc(u.name)}</td><td>${u.warns || 0}</td><td>${u.banned ? '限制中' : '正常'}</td>`;
+      tb.appendChild(tr);
+    }
+    $('users').appendChild(tb);
+  }
+}
+
+async function resolve(id, result, ratio) {
+  const body = { result };
+  if (ratio != null) body.ratio = ratio;
+  const r = await fetch(`/api/tasks/${id}/resolve`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+  const d = await r.json();
+  if (!r.ok) return alert(d.error || '失败');
+  alert(`已裁决：结算 ¥${d.bill.amount}，退回 ¥${d.bill.refund}`);
+  load();
+}
+
+async function resolveReport(id, result) {
+  await fetch(`/api/reports/${id}/resolve`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ result }) });
+  load();
+}
+
+load();
+setInterval(load, 30000);
+</script>
+</body>
+</html>

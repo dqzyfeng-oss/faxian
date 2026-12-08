@@ -24,6 +24,7 @@
       <view class="{{warn ? 'warn' : 'muted'}}">剩余 {{leftText}}</view>
     </view>
     <view wx:if="{{warn}}" class="warn-tip">剩余不足 1 分钟，到点将自动断开，不会多扣费</view>
+    <view wx:if="{{warn}}" class="btn ghost" style="margin-top:12rpx" bindtap="extend">续费时长</view>
   </view>
 
   <view class="card">
