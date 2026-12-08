@@ -7,11 +7,12 @@ const STATUS = {
 };
 
 Page({
-  data: { mine: [], taken: [], nick: '' },
+  data: { mine: [], taken: [], nick: '', score: null },
 
   onShow() {
     const nick = app.globalData.me.nick;
     this.setData({ nick });
+    api.score(nick).then(s => this.setData({ score: s })).catch(() => {});
     api.all().then((list) => {
       const deco = (t) => Object.assign({}, t, { statusText: STATUS[t.status] || t.status });
       this.setData({

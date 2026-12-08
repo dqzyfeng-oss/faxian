@@ -10,4 +10,5 @@
   padding: 4rpx 12rpx;
 }
 .price { font-size: 34rpx; font-weight: 700; }
+.unit { font-size: 22rpx; font-weight: 400; color: #6b7280; }
 .t-title { font-size: 32rpx; font-weight: 600; margin: 12rpx 0 8rpx; }

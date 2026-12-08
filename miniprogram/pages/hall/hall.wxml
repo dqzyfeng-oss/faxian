@@ -18,8 +18,8 @@
   <view class="row">
     <view class="tag">{{item.statusText}}</view>
     <view class="spacer"></view>
-    <view class="price">¥{{item.price}}</view>
+    <view class="price">¥{{item.unitPrice}}<text class="unit">/分钟</text></view>
   </view>
   <view class="t-title">{{item.title}}</view>
-  <view class="muted">{{item.city}} · {{item.minutes}} 分钟 · {{item.timeText}}</view>
+  <view class="muted">{{item.city}} · {{item.minutes}} 分钟 · 预付 ¥{{item.prepaidAmount || item.price}}</view>
 </view>

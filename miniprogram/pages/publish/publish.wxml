@@ -13,14 +13,24 @@
 
   <view class="row two">
     <view class="col">
-      <view class="label">报酬（元）</view>
-      <input class="input" type="digit" placeholder="30" value="{{price}}" data-f="price" bindinput="onInput" />
+      <view class="label">单价（元/分钟）</view>
+      <input class="input" type="digit" placeholder="1" value="{{unitPrice}}" data-f="unitPrice" bindinput="onInput" />
     </view>
     <view class="col">
-      <view class="label">时长（分钟）</view>
-      <input class="input" type="number" value="{{minutes}}" data-f="minutes" bindinput="onInput" />
+      <view class="label">时长</view>
+      <picker mode="selector" range="{{presets}}" range-key="toString" value="{{minutesIndex}}" bindchange="onMinutes">
+        <view class="input picker">{{presets[minutesIndex]}} 分钟</view>
+      </picker>
     </view>
   </view>
+
+  <view class="total row">
+    <view class="muted">预付合计</view>
+    <view class="spacer"></view>
+    <view class="sum">¥{{total}}</view>
+  </view>
+
+  <view class="rules" bindtap="showRules">计费规则：10 秒内挂断不计费 · 余数超 30 秒按 1 分钟 · 到点自动断开不多扣 ›</view>
 
   <view class="label">地点</view>
   <input class="input" placeholder="例：杭州西湖区文三路" value="{{city}}" data-f="city" bindinput="onInput" />

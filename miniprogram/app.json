@@ -3,6 +3,7 @@
     "pages/hall/hall",
     "pages/detail/detail",
     "pages/publish/publish",
+    "pages/video/video",
     "pages/mine/mine"
   ],
   "window": {

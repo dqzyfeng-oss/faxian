@@ -3,3 +3,4 @@
 .sec { padding: 24rpx 24rpx 4rpx; font-size: 26rpx; color: #6b7280; }
 .t-title { font-size: 30rpx; font-weight: 600; }
 .tag { font-size: 22rpx; color: #0b7a3b; background: #e7f7ee; border-radius: 8rpx; padding: 4rpx 12rpx; }
+.bad { color: #b91c1c; }

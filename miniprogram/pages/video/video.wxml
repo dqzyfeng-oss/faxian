@@ -1,0 +1,28 @@
+<view class="card">
+  <view class="row">
+    <view class="t-title">交付视频</view>
+    <view class="spacer"></view>
+    <view class="muted">{{videos.length}} 段</view>
+  </view>
+  <view class="muted" style="margin-top:8rpx">默认保留 72 小时；客户端不支持下载；长按可举报。</view>
+  <view class="btn" style="margin-top:20rpx" bindtap="record">{{uploading ? '上传中…' : '拍摄 / 选择视频上传'}}</view>
+</view>
+
+<view wx:if="{{videos.length === 0}}" class="card muted">还没有视频。</view>
+
+<view wx:for="{{videos}}" wx:key="id" class="card">
+  <video
+    class="player"
+    src="{{item.url}}"
+    controls
+    show-center-play-btn
+    object-fit="contain"
+    bindlongpress="report"
+    data-id="{{item.id}}"></video>
+  <view class="row" style="margin-top:14rpx">
+    <view class="muted">水印 {{item.watermarkId}} · {{item.expireText}}</view>
+    <view class="spacer"></view>
+    <view wx:if="{{!item.favorited}}" class="fav" bindtap="favorite" data-id="{{item.id}}">收藏</view>
+    <view wx:else class="muted">已收藏</view>
+  </view>
+</view>

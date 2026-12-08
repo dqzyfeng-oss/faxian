@@ -1,5 +1,10 @@
 <view class="head">
   <view class="title">{{nick}}</view>
+  <view class="muted" wx:if="{{score}}">
+    <text wx:if="{{score.isNew}}">新人，暂无评分</text>
+    <text wx:else>评分 ★{{score.avg}} · 共 {{score.count}} 次</text>
+    <text wx:if="{{score.banned}}" class="bad">　已被限制接单</text>
+  </view>
   <view class="muted">骨架阶段为固定演示昵称，接微信登录后显示头像昵称</view>
 </view>
 
