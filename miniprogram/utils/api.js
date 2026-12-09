@@ -1,12 +1,17 @@
 const BASE = getApp().globalData.apiBase;
 
 function req(path, { method = 'GET', data, header } = {}) {
+  const g = getApp().globalData || {};
   return new Promise((resolve, reject) => {
     wx.request({
       url: BASE + path,
       method,
-      data,
-      header: Object.assign({ 'Content-Type': 'application/json' }, header || {}),
+      data: data && g.openid ? Object.assign({ openid: g.openid }, data) : data,
+      header: Object.assign(
+        { 'Content-Type': 'application/json' },
+        g.openid ? { 'X-Openid': g.openid } : {},
+        header || {}
+      ),
       timeout: 60000,
       success: (res) => {
         if (res.statusCode >= 200 && res.statusCode < 300) resolve(res.data);
@@ -41,6 +46,7 @@ module.exports = {
   rate: (payload) => req('/api/ratings', { method: 'POST', data: payload }),
   report: (payload) => req('/api/reports', { method: 'POST', data: payload }),
   score: (name) => req('/api/users/' + encodeURIComponent(name)),
+  login: (code, nick) => req('/api/login', { method: 'POST', data: { code, nick } }),
 
   /* 视频直传：读成 ArrayBuffer 后以 raw body POST，服务端 express.raw 直接落盘 */
   uploadVideo(taskId, filePath, uploader) {

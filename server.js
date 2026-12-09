@@ -23,6 +23,7 @@ const FAVORITE_DAYS = 180;           // 收藏后延长
 
 /* ---------------- 计费规则（服务端唯一权威，逻辑见 lib/billing.js） ---------------- */
 const { BILL, computeBill } = require('./lib/billing');
+const wx = require('./lib/wx');
 
 let db = { tasks: [], videos: [], ratings: [], reports: [], users: {}, seq: 1 };
 if (fs.existsSync(DB_FILE)) {
@@ -68,9 +69,50 @@ app.get('/api/tasks', (req, res) => {
 });
 
 
-app.post('/api/tasks', (req, res) => {
+/* ---------- 登录：wx.login 的 code 换 openid ---------- */
+app.post('/api/login', async (req, res) => {
+  const { code, nick } = req.body || {};
+  if (!code) return res.status(400).json({ error: '缺少 code' });
+  const s = await wx.code2session(code);
+  if (!s.ok) {
+    // 未配置凭据或 code 失效：返回开发态身份，不阻断调试
+    const id = 'dev_' + (nick || 'guest');
+    return res.json({ dev: true, token: id, openid: id, name: nick || '演示用户', note: s.reason });
+  }
+  const u = db.users[s.openid] || (db.users[s.openid] = {
+    name: nick || '微信用户', openid: s.openid, warns: 0, banned: false, createdAt: now()
+  });
+  if (nick && u.name !== nick) u.name = nick;
+  save();
+  res.json({ token: s.openid, openid: s.openid, name: u.name });
+});
+
+/* 文本内容安全：不通过则拒，接口异常则放行（记 checked:false） */
+async function secOk(fields, openid) {
+  const text = fields.filter(Boolean).join('\n');
+  if (!text) return { ok: true, checked: false };
+  const r = await wx.msgSecCheck(text, openid);
+  return { ok: r.pass, checked: r.checked, suggest: r.suggest, note: r.note };
+}
+
+/* 客户端可用 X-Openid 头传身份，统一塞进 body 供内容安全检测使用 */
+app.use((req, _res, next) => {
+  if (req.body && typeof req.body === 'object' && !req.body.openid && req.headers['x-openid']) {
+    req.body.openid = req.headers['x-openid'];
+  }
+  next();
+});
+
+app.post('/api/tasks', async (req, res) => {
   const { title, desc, price, city, template, buyer, minutes, unitPrice } = req.body || {};
   if (!title) return res.status(400).json({ error: '标题必填' });
+  const sec = await secOk([title, desc], req.body && req.body.openid);
+  if (!sec.ok) {
+    return res.status(400).json({
+      error: sec.suggest === 'review' ? '内容需要人工审核，请换一种说法后再发' : '内容未通过安全检测，请修改后再发',
+      sec
+    });
+  }
   const mins = Math.min(BILL.maxMinutes, Math.max(BILL.minMinutes, Number(minutes) || 15));
   const unit = Number(unitPrice) || BILL.unitPriceDefault;
   const total = +(mins * unit).toFixed(2);
@@ -92,6 +134,7 @@ app.post('/api/tasks', (req, res) => {
     deliveredAt: null,
     bill: null,
     dispute: null,
+    sec,
     videoIds: []
   };
   db.tasks.push(task);
@@ -274,7 +317,7 @@ app.post('/api/tasks/:id/close', (req, res) => {
 });
 
 /* ---------------- 评分 / 举报 ---------------- */
-app.post('/api/ratings', (req, res) => {
+app.post('/api/ratings', async (req, res) => {
   const { taskId, from, to, stars, tags = [], comment = '' } = req.body || {};
   const t = db.tasks.find(x => x.id === taskId);
   if (!t) return res.status(404).json({ error: '任务不存在' });
@@ -283,15 +326,19 @@ app.post('/api/ratings', (req, res) => {
   if (!(s >= 1 && s <= 5)) return res.status(400).json({ error: '星级 1-5' });
   if (db.ratings.some(r => r.taskId === taskId && r.from === from))
     return res.status(409).json({ error: '本单已评过' });
-  const r = { id: uid('rate'), taskId, from, to, stars: s, tags: tags.slice(0, 5), comment: comment.slice(0, 200), createdAt: now() };
+  const sec = await secOk([comment], req.body && req.body.openid);
+  if (!sec.ok) return res.status(400).json({ error: '评价内容未通过安全检测，请修改后再提交', sec });
+  const r = { id: uid('rate'), taskId, from, to, stars: s, tags: tags.slice(0, 5), comment: comment.slice(0, 200), sec, createdAt: now() };
   db.ratings.push(r);
   save();
   res.json({ rating: r, target: scoreOf(to) });
 });
 
-app.post('/api/reports', (req, res) => {
+app.post('/api/reports', async (req, res) => {
   const { taskId, by, against, reason = 'other', note = '' } = req.body || {};
   if (!against) return res.status(400).json({ error: '被举报人必填' });
+  const sec = await secOk([note], req.body && req.body.openid);
+  if (!sec.ok) return res.status(400).json({ error: '举报说明未通过安全检测，请修改后再提交', sec });
   const rep = { id: uid('rep'), taskId: taskId || null, by: by || '', against, reason, note: note.slice(0, 300), status: 'pending', createdAt: now() };
   db.reports.push(rep);
   db.users[against] = db.users[against] || { name: against, banned: false, banUntil: null, warns: 0 };
