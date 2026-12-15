@@ -12,7 +12,7 @@ const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 
 const ROOT = __dirname;
-const DATA = path.join(ROOT, 'data');
+const DATA = process.env.DATA_DIR || path.join(ROOT, 'data');   // 测试时可指向临时目录，避免污染开发数据
 const UPLOADS = path.join(ROOT, 'uploads');
 fs.mkdirSync(DATA, { recursive: true });
 fs.mkdirSync(UPLOADS, { recursive: true });
@@ -24,10 +24,19 @@ const FAVORITE_DAYS = 180;           // 收藏后延长
 /* ---------------- 计费规则（服务端唯一权威，逻辑见 lib/billing.js） ---------------- */
 const { BILL, computeBill } = require('./lib/billing');
 const wx = require('./lib/wx');
+const pay = require('./lib/payments/service');
+const { getProvider, isMock } = require('./lib/payments');
+const L = require('./lib/ledger');
+const { reconcile } = require('./lib/reconcile');
 
-let db = { tasks: [], videos: [], ratings: [], reports: [], users: {}, seq: 1 };
+/* 支付开关：PAY_REQUIRED=1 时任务必须先付款才能被接单；默认关（内测不产生资金流） */
+const PAY_REQUIRED = process.env.PAY_REQUIRED === '1';
+
+let db = { tasks: [], videos: [], ratings: [], reports: [], users: {}, payments: [], ledger: [], seq: 1 };
 if (fs.existsSync(DB_FILE)) {
   try { db = JSON.parse(fs.readFileSync(DB_FILE, 'utf8')); } catch (e) { console.error('state 读取失败，重建', e.message); }
+  if (!Array.isArray(db.payments)) db.payments = [];
+  if (!Array.isArray(db.ledger)) db.ledger = [];
 }
 db.ratings = db.ratings || [];
 db.reports = db.reports || [];
@@ -38,7 +47,10 @@ const now = () => Date.now();
 const uid = (p) => `${p}_${crypto.randomBytes(4).toString('hex')}`;
 
 const app = express();
-app.use(express.json({ limit: '4mb' }));
+app.use(express.json({
+  limit: '4mb',
+  verify: (req, _res, buf) => { req.rawBody = buf && buf.length ? buf.toString('utf8') : ''; }
+}));
 app.use(express.raw({ type: ['video/*', 'application/octet-stream'], limit: '300mb' }));
 app.use(express.static(path.join(ROOT, 'public')));
 
@@ -135,9 +147,21 @@ app.post('/api/tasks', async (req, res) => {
     bill: null,
     dispute: null,
     sec,
-    videoIds: []
+    videoIds: [],
+    paymentState: 'unpaid'
   };
+  if (PAY_REQUIRED) { task.status = 'pending_payment'; task.paymentState = 'pending'; }
   db.tasks.push(task);
+
+  /* 下单支付（mock 通道返回一个假 prepayId；真实通道要等资质） */
+  try {
+    const order = await pay.createOrder(db, {
+      taskId: task.id, amountCents: L.cents(task.prepaidAmount), kind: 'prepay', subject: task.title
+    });
+    task.payment = { orderId: order.id, outTradeNo: order.outTradeNo, amountCents: order.amountCents, status: order.status };
+  } catch (e) {
+    task.paymentError = e.message;
+  }
   save();
   res.json(task);
 });
@@ -224,7 +248,7 @@ app.get('/api/tasks/:id/bill', (req, res) => {
  * by: buyer | taker | system
  * reason: done（正常完成）| unsatisfied（买家认为不达标）| timeout（到点自动断）| conflict（冲突）
  */
-app.post('/api/tasks/:id/end', (req, res) => {
+app.post('/api/tasks/:id/end', async (req, res) => {
   const t = db.tasks.find(x => x.id === req.params.id);
   if (!t) return res.status(404).json({ error: '任务不存在' });
   const { by = 'buyer', reason = 'done', note = '' } = req.body || {};
@@ -247,6 +271,14 @@ app.post('/api/tasks/:id/end', (req, res) => {
   }
   t.bill = bill;
   t.liveEndedAt = now();
+  if (bill.settled) {
+    try {
+      await pay.settleTask(db, t, { amountCents: L.cents(bill.amount), refundCents: L.cents(bill.refund) });
+    } catch (e) {
+      t.settleError = e.message;
+      console.error('结算失败：' + e.message);
+    }
+  }
   save();
   res.json({ task: t, bill });
 });
@@ -262,14 +294,18 @@ app.post('/api/tasks/:id/extend', (req, res) => {
   t.price = t.prepaidAmount;
   t.extends = t.extends || [];
   t.extends.push({ minutes: add, amount: +(add * t.unitPrice).toFixed(2), at: now() });
-  save();
   res.json({ task: t, addedMinutes: add, prepaidAmount: t.prepaidAmount });
+  /* 续费也要补一笔支付单（异步，不阻塞响应） */
+  pay.createOrder(db, { taskId: t.id, amountCents: L.cents(add * t.unitPrice), kind: 'extend', subject: t.title + ' 续费' })
+    .then((o) => { t.lastExtendOrder = { orderId: o.id, outTradeNo: o.outTradeNo, amountCents: o.amountCents, status: o.status }; save(); })
+    .catch((e) => console.error('续费下单失败：' + e.message));
+  save();
 });
 
 /* 争议裁决（运营后台用）
  * result: refund（全额退给买家）| split（按比例分）| settle（全额结算给接单人）
  */
-app.post('/api/tasks/:id/resolve', (req, res) => {
+app.post('/api/tasks/:id/resolve', async (req, res) => {
   const t = db.tasks.find(x => x.id === req.params.id);
   if (!t) return res.status(404).json({ error: '任务不存在' });
   if (!t.dispute) return res.status(409).json({ error: '该任务没有争议' });
@@ -286,6 +322,12 @@ app.post('/api/tasks/:id/resolve', (req, res) => {
     settled: true, held: false,
     resolvedAt: now(), resolveResult: result, resolveNote: note
   });
+  try {
+    await pay.settleTask(db, t, { amountCents: L.cents(t.bill.amount), refundCents: L.cents(t.bill.refund) });
+  } catch (e) {
+    t.settleError = e.message;
+    console.error('裁决结算失败：' + e.message);
+  }
   t.dispute.status = 'resolved';
   t.dispute.result = result;
   t.dispute.resolvedAt = now();
@@ -302,6 +344,83 @@ app.get('/api/admin/summary', (req, res) => {
   const counts = {};
   for (const t of db.tasks) counts[t.status] = (counts[t.status] || 0) + 1;
   res.json({ disputes, reports, counts, users: Object.values(db.users).filter(u => u.banned || u.warns) });
+});
+
+
+/* ---------------- 支付 / 账本 / 对账 ---------------- */
+
+/* 支付回调（真实环境由微信调用；本地用 mock 自签） */
+app.post('/api/pay/notify', (req, res) => {
+  const prov = getProvider();
+  const body = req.rawBody || JSON.stringify(req.body || {});
+  const v = prov.verifyNotify({ headers: req.headers, body });
+  if (!v.valid) return res.status(401).json({ error: '验签失败', reason: v.reason });
+  const r = pay.applyPaid(db, v.notify);
+  if (!r.ok) return res.status(400).json({ error: r.reason || '回调处理失败', detail: r });
+  save();
+  res.json({ ok: true, order: r.order, task: r.task ? { id: r.task.id, status: r.task.status } : null });
+});
+
+/* 本地模拟「用户付款」：只允许 mock 通道，真通道下 403 */
+app.post('/api/tasks/:id/pay/simulate', async (req, res) => {
+  if (!isMock()) return res.status(403).json({ error: '仅 mock 通道可用' });
+  const t = db.tasks.find(x => x.id === req.params.id);
+  if (!t) return res.status(404).json({ error: '任务不存在' });
+  const want = req.body && req.body.outTradeNo;
+  const order = want
+    ? db.payments.find(p => p.outTradeNo === want && p.taskId === t.id)
+    : db.payments.filter(p => p.taskId === t.id && p.status === 'pending').pop();
+  if (!order) {
+    const paid = db.payments.filter(p => p.taskId === t.id && p.status !== 'pending').pop();
+    if (paid) return res.json({ ok: true, idempotent: true, order: paid, task: t });
+    return res.status(404).json({ error: '没有待支付的支付单' });
+  }
+  if (order.status === 'paid') return res.json({ ok: true, idempotent: true, order, task: t });
+
+  const prov = getProvider();
+  await prov.pay(order.outTradeNo);
+  const n = prov.buildNotify(order.outTradeNo);
+  const v = prov.verifyNotify({ headers: n.headers, body: n.body });
+  if (!v.valid) return res.status(500).json({ error: '自签回调验签失败', reason: v.reason });
+  const r = pay.applyPaid(db, v.notify);
+  save();
+  res.json({ ok: r.ok, order, task: t, ledger: L.balances(db) });
+});
+
+/* 某任务的支付单 + 账本 */
+app.get('/api/tasks/:id/payments', (req, res) => {
+  const t = db.tasks.find(x => x.id === req.params.id);
+  if (!t) return res.status(404).json({ error: '任务不存在' });
+  res.json({
+    taskId: t.id,
+    paymentState: t.paymentState,
+    orders: (db.payments || []).filter(p => p.taskId === t.id),
+    ledger: L.taskLedger(db, t.id),
+    summary: L.taskSummary(db, t.id),
+    settlement: t.settlement || null
+  });
+});
+
+/* 账本总览（账户余额，元） */
+app.get('/api/ledger/summary', (req, res) => {
+  const bal = L.balances(db);
+  const out = {};
+  for (const k of Object.keys(bal)) out[k] = L.yuan(bal[k]);
+  const sumCents = Object.values(bal).reduce((s, v) => s + v, 0);
+  res.json({
+    balances: out,
+    escrowHeldYuan: L.yuan(-bal.escrow),
+    feeIncomeYuan: L.yuan(-bal.fee_income),
+    refundedYuan: L.yuan((db.ledger || []).filter(e => e.type === 'refund' && e.account === 'escrow').reduce((s, e) => s + e.deltaCents, 0)),
+    balanced: sumCents === 0,
+    entries: (db.ledger || []).length
+  });
+});
+
+/* 对账：平台账本 vs 通道账单 */
+app.get('/api/reconcile', (req, res) => {
+  const rep = reconcile(db, getProvider());
+  res.json(rep);
 });
 
 /* 旧接口保留：等价于 end(reason:'done') */
