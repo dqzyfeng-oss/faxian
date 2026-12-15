@@ -6,7 +6,10 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "dev": "node server.js"
+    "dev": "node server.js",
+    "test": "bash scripts/test-all.sh",
+    "reconcile": "node scripts/reconcile.js",
+    "pay:flow": "node test/pay_flow.test.js"
   },
   "dependencies": {
     "express": "^4.21.2",
